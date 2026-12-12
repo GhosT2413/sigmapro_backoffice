@@ -84,6 +84,41 @@ class UsuarioAdmin(ModelAdmin):
     list_filter_sheet = True
     list_per_page = 20
     readonly_fields = ['created_at', 'updated_at']
+
+    def save_formset(self, request, form, formset, change):
+        instances = formset.save(commit=False)
+        for obj in instances:
+            if isinstance(obj, Usuario):
+                # Buscar el formulario correspondiente para obtener nueva_password
+                matched_form = next(
+                    (f for f in formset.forms if f.instance is obj and f.cleaned_data),
+                    None,
+                )
+                password = matched_form.cleaned_data.get("nueva_password") if matched_form else None
+                temp_password = None
+                if password:
+                    obj.password_hash = matched_form.hashear(password)
+                elif not obj.pk and not obj.password_hash:
+                    temp_password = secrets.token_urlsafe(9)
+                    obj.password_hash = UsuarioForm.hashear(temp_password)
+                obj.save()
+                if temp_password:
+                    enviado = UsuarioAdmin._enviar_enlace_activacion(obj.email)
+                    extra = (
+                        "Se envió correo de activación."
+                        if enviado
+                        else "No se pudo enviar el correo (revisa BACKEND_URL/SMTP)."
+                    )
+                    self.message_user(
+                        request,
+                        f"Miembro {obj.email} creado. Contraseña temporal: {temp_password} — {extra}",
+                        messages.SUCCESS,
+                    )
+            else:
+                obj.save()
+        for obj in formset.deleted_objects:
+            obj.delete()
+        formset.save_m2m()
     actions = [
         'asignar_rol_cliente',
         'asignar_rol_taller',
@@ -310,8 +345,23 @@ class UsuarioAdmin(ModelAdmin):
         self.message_user(request, f"Se actualizó a rol RECEPCIONISTA en {updated} usuario(s).")
 
 
+class UsuarioTallerInline(admin.TabularInline):
+    model = Usuario
+    form = UsuarioForm
+    extra = 1
+    fields = ['nombre_completo', 'email', 'role', 'nueva_password', 'telefono', 'activo']
+    verbose_name = "Miembro del Taller"
+    verbose_name_plural = "Personal del Taller (Jefe de Taller, Mecánicos, Recepcionista)"
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "role":
+            kwargs["queryset"] = Role.objects.filter(id__in=[3, 5, 6])
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
+
 @admin.register(Taller)
 class TallerAdmin(ModelAdmin):
+    inlines = [UsuarioTallerInline]
     list_display = [
         'id',
         'nombre',
@@ -330,6 +380,7 @@ class TallerAdmin(ModelAdmin):
         ("Datos Comerciales", {
             "fields": (
                 "nombre",
+                "logo_url",
                 ("rut_empresa", "patente_comercial"),
                 "representante_legal",
                 "activo",
@@ -348,6 +399,41 @@ class TallerAdmin(ModelAdmin):
         }),
     )
     readonly_fields = ['created_at', 'updated_at']
+
+    def save_formset(self, request, form, formset, change):
+        instances = formset.save(commit=False)
+        for obj in instances:
+            if isinstance(obj, Usuario):
+                # Buscar el formulario correspondiente para obtener nueva_password
+                matched_form = next(
+                    (f for f in formset.forms if f.instance is obj and f.cleaned_data),
+                    None,
+                )
+                password = matched_form.cleaned_data.get("nueva_password") if matched_form else None
+                temp_password = None
+                if password:
+                    obj.password_hash = matched_form.hashear(password)
+                elif not obj.pk and not obj.password_hash:
+                    temp_password = secrets.token_urlsafe(9)
+                    obj.password_hash = UsuarioForm.hashear(temp_password)
+                obj.save()
+                if temp_password:
+                    enviado = UsuarioAdmin._enviar_enlace_activacion(obj.email)
+                    extra = (
+                        "Se envió correo de activación."
+                        if enviado
+                        else "No se pudo enviar el correo (revisa BACKEND_URL/SMTP)."
+                    )
+                    self.message_user(
+                        request,
+                        f"Miembro {obj.email} creado. Contraseña temporal: {temp_password} — {extra}",
+                        messages.SUCCESS,
+                    )
+            else:
+                obj.save()
+        for obj in formset.deleted_objects:
+            obj.delete()
+        formset.save_m2m()
 
     @display(description="Usuarios")
     def usuarios_link(self, obj):

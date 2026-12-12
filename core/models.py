@@ -21,6 +21,7 @@ class Role(models.Model):
 class Taller(models.Model):
     id = models.AutoField(primary_key=True)
     nombre = models.CharField(max_length=200)
+    logo_url = models.TextField(blank=True, null=True)
     rut_empresa = models.CharField(max_length=30, unique=True)
     patente_comercial = models.CharField(max_length=20, blank=True, null=True)
     comprobante_domicilio_url = models.TextField(blank=True, null=True)
