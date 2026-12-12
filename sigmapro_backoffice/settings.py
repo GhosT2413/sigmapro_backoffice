@@ -177,7 +177,7 @@ UNFOLD = {
                     },
                     {
                         "title": "Catálogo de Servicios",
-                        "icon": "miscellaneous_services",
+                        "icon": "handyman",
                         "link": "/admin/core/servicio/",
                     },
                 ],
