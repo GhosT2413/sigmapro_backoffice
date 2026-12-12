@@ -1,7 +1,17 @@
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import time
+import urllib.request
 from django.contrib import admin
 from django.contrib import messages
 from django.db.models import Q
-from django.urls import reverse
+from django.http import HttpResponseForbidden
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import path, reverse
 from django.utils.html import format_html
 from unfold.admin import ModelAdmin
 from unfold.decorators import display
@@ -64,6 +74,7 @@ class UsuarioAdmin(ModelAdmin):
         'rut',
         'taller',
         'password_estado',
+        'entrar_como_usuario',
         'status_badge',
         'created_at',
     ]
@@ -160,15 +171,67 @@ class UsuarioAdmin(ModelAdmin):
             url,
         )
 
+    @display(description="Acceso Soporte")
+    def entrar_como_usuario(self, obj):
+        """Botón para que el dueño/admin entre al portal como este usuario."""
+        url = reverse("admin:core_usuario_impersonate", args=[obj.id])
+        return format_html(
+            '<a href="{}" target="_blank" '
+            'style="background:#2563eb;color:#fff;padding:4px 10px;border-radius:6px;'
+            'font-size:12px;font-weight:600;text-decoration:none;white-space:nowrap;">'
+            'Entrar como usuario</a>',
+            url,
+        )
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                "<int:user_id>/impersonate/",
+                self.admin_site.admin_view(self.impersonate_view),
+                name="core_usuario_impersonate",
+            ),
+        ]
+        return custom_urls + urls
+
+    def impersonate_view(self, request, user_id):
+        if not request.user.is_superuser and not request.user.is_staff:
+            return HttpResponseForbidden("No autorizado.")
+        usuario = get_object_or_404(Usuario, pk=user_id)
+        secret = os.environ.get("JWT_SECRET", "tu_clave_secreta_muy_segura_aqui_cambiar_en_produccion")
+        frontend_url = os.environ.get("FRONTEND_URL", "http://localhost:4200").rstrip("/")
+        now = int(time.time())
+        header = base64.urlsafe_b64encode(json.dumps({"alg": "HS256", "typ": "JWT"}).encode()).rstrip(b"=")
+        payload = base64.urlsafe_b64encode(
+            json.dumps({
+                "sub": usuario.id,
+                "type": "impersonate",
+                "adminId": request.user.id,
+                "iat": now,
+                "exp": now + 300,
+            }).encode()
+        ).rstrip(b"=")
+        signing_input = header + b"." + payload
+        sig = base64.urlsafe_b64encode(
+            hmac.new(secret.encode(), signing_input, hashlib.sha256).digest()
+        ).rstrip(b"=")
+        token = (signing_input + b"." + sig).decode()
+        return redirect(f"{frontend_url}/impersonate?token={token}")
+
     def save_model(self, request, obj, form, change):
         """
         Hashea la contraseña ingresada en `nueva_password` con bcrypt (cost 12)
-        y la guarda en password_hash, tal cual la espera bcrypt.compare del backend.
+        y la guarda en password_hash. Si es un usuario nuevo sin contraseña,
+        genera una contraseña temporal y envía enlace de activación por correo.
         """
         password = form.cleaned_data.get("nueva_password")
+        temp_password = None
 
         if password:
             obj.password_hash = form.hashear(password)
+        elif not change and not obj.password_hash:
+            temp_password = secrets.token_urlsafe(9)
+            obj.password_hash = form.hashear(temp_password)
 
         super().save_model(request, obj, form, change)
 
@@ -178,6 +241,18 @@ class UsuarioAdmin(ModelAdmin):
                 f"Contraseña actualizada para {obj.email}. Ya puede iniciar sesión en el portal.",
                 messages.SUCCESS,
             )
+        elif temp_password:
+            enviado = self._enviar_enlace_activacion(obj.email)
+            extra = (
+                "Además se envió un correo de activación para que defina su propia clave."
+                if enviado
+                else "No se pudo contactar al backend para enviar el correo (revisa BACKEND_URL/SMTP)."
+            )
+            self.message_user(
+                request,
+                f"Usuario {obj.email} creado. Contraseña temporal: {temp_password} — {extra}",
+                messages.SUCCESS,
+            )
         elif not obj.password_hash:
             self.message_user(
                 request,
@@ -185,6 +260,18 @@ class UsuarioAdmin(ModelAdmin):
                 "(sección «Acceso a la Cuenta (Contraseña)»).",
                 messages.WARNING,
             )
+
+    @staticmethod
+    def _enviar_enlace_activacion(email: str) -> bool:
+        backend_url = os.environ.get("BACKEND_URL", "http://localhost:3003").rstrip("/")
+        url = f"{backend_url}/api/auth/forgot-password"
+        data = json.dumps({"email": email}).encode("utf-8")
+        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return 200 <= resp.status < 300
+        except Exception:
+            return False
 
     @admin.action(description="Asignar rol: CLIENTE (ID 1)")
     def asignar_rol_cliente(self, request, queryset):
