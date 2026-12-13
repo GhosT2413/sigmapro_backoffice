@@ -176,6 +176,7 @@ class UsuarioAdmin(ModelAdmin):
 
     @display(description="Rol", label={
         "ADMINISTRADOR": "danger",
+        "JEFE DE TALLER": "warning",
         "TALLER": "warning",
         "MECANICO_INDEPENDIENTE": "info",
         "MECANICO": "primary",
@@ -320,11 +321,11 @@ class UsuarioAdmin(ModelAdmin):
         updated = queryset.update(role=rol)
         self.message_user(request, f"Se actualizó a rol MECÁNICO INDEPENDIENTE en {updated} usuario(s).")
 
-    @admin.action(description="Asignar rol: TALLER (ID 3)")
+    @admin.action(description="Asignar rol: JEFE DE TALLER (ID 3)")
     def asignar_rol_taller(self, request, queryset):
         rol = Role.objects.filter(id=3).first()
         updated = queryset.update(role=rol)
-        self.message_user(request, f"Se actualizó a rol TALLER en {updated} usuario(s).")
+        self.message_user(request, f"Se actualizó a rol JEFE DE TALLER en {updated} usuario(s).")
 
     @admin.action(description="Asignar rol: ADMINISTRADOR (ID 4)")
     def asignar_rol_administrador(self, request, queryset):
@@ -447,7 +448,7 @@ class TallerAdmin(ModelAdmin):
 
         if total == 0:
             return format_html(
-                '<a href="{}" title="Este taller no tiene usuarios: crea uno con rol TALLER para poder ingresar" '
+                '<a href="{}" title="Este taller no tiene usuarios: crea uno con rol JEFE DE TALLER para poder ingresar" '
                 'style="color:#f87171;font-weight:600;">⚠ Sin usuarios — crear</a>',
                 reverse("admin:core_usuario_add"),
             )
