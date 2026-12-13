@@ -467,12 +467,51 @@ class TallerAdmin(ModelAdmin):
         return ("Activo", "success") if obj.activo else ("Inactivo", "danger")
 
 
+class ClienteAdminForm(forms.ModelForm):
+    taller = forms.ModelChoiceField(
+        queryset=Taller.objects.all().order_by('nombre'),
+        required=False,
+        label='Taller / Mecánico',
+        help_text='Asigna este cliente a un taller o mecánico independiente.',
+    )
+
+    class Meta:
+        model = Cliente
+        fields = ['usuario_id', 'taller', 'nombre_completo', 'rut', 'email', 'telefono']
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.instance and self.instance.empresa_id:
+            self.fields['taller'].initial = Taller.objects.filter(id=self.instance.empresa_id).first()
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        taller = self.cleaned_data.get('taller')
+        instance.empresa_id = taller.id if taller else None
+        if commit:
+            instance.save()
+        return instance
+
+
 @admin.register(Cliente)
 class ClienteAdmin(ModelAdmin):
-    list_display = ['id', 'nombre_completo', 'rut', 'email', 'telefono', 'created_at']
+    form = ClienteAdminForm
+    list_display = ['id', 'nombre_completo', 'taller_nombre', 'rut', 'email', 'telefono', 'created_at']
     search_fields = ['nombre_completo', 'rut', 'email', 'telefono']
     list_filter = ['created_at']
     list_filter_sheet = True
+
+    @admin.display(description='Taller')
+    def taller_nombre(self, obj):
+        if not obj.empresa_id:
+            return '-'
+        taller = Taller.objects.filter(id=obj.empresa_id).values_list('nombre', flat=True).first()
+        return taller or f'Taller #{obj.empresa_id}'
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if obj.usuario_id and obj.empresa_id:
+            Usuario.objects.filter(id=obj.usuario_id).update(taller_id=obj.empresa_id)
 
 
 @admin.register(Vehiculo)
